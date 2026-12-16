@@ -1,7 +1,7 @@
-# LatParamOpt: Automated Parameter Selection for Lattice-Based Cryptography
+# LatticeParamOpt: Automated Parameter Selection for Lattice-Based Cryptography
 
 ## Overview
-**LatParamOpt** (Lattice Parameter Optimizer) is an automated command-line tool designed to compute secure and efficient parameters for lattice-based cryptographic schemes. It supports fundamental problems including **LWE, RLWE, MLWE, SIS, RSIS, and MSIS**.
+**LatticeParamOpt** (Lattice Parameter Optimizer) is an automated command-line tool designed to compute secure and efficient parameters for lattice-based cryptographic schemes. It supports fundamental problems including **LWE, RLWE, MLWE, SIS, RSIS, and MSIS**.
 
 Selecting concrete parameters for lattice-based schemes is a complex task involving trade-offs between security against various quantum/classical attacks and computational efficiency. This tool automates the process by bridging the **Z3 SMT solver** with Albrecht's **Lattice Estimator**. It allows users to declare target bit security and structural constraints, and systematically discovers optimized parameter sets.
 
