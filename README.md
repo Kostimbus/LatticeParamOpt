@@ -1,71 +1,93 @@
-# LatticeParamOpt: Automated Parameter Selection for Lattice-Based Cryptography
+# LatticeParamOpt | Lattice Parameter Optimizer
 
-## Overview
-**LatticeParamOpt** (Lattice Parameter Optimizer) is an automated command-line tool designed to compute secure and efficient parameters for lattice-based cryptographic schemes. It supports fundamental problems including **LWE, RLWE, MLWE, SIS, RSIS, and MSIS**.
+Given a security target and a set of design constraints, which lattice parameters meet both? LatticeParamOpt automates this search for Learning With Errors (LWE) and Short Integer Solution (SIS), including their ring and module variants (RLWE, MLWE, RSIS and MSIS).
 
-Selecting concrete parameters for lattice-based schemes is a complex task involving trade-offs between security against various quantum/classical attacks and computational efficiency. This tool automates the process by bridging the **Z3 SMT solver** with Albrecht's **Lattice Estimator**. It allows users to declare target bit security and structural constraints, and systematically discovers optimized parameter sets.
+I built this command-line tool for my bachelor’s thesis on post-quantum cryptography at Paderborn University, [Computing Secure and Efficient Parameters for Lattice-Based Cryptographic Schemes](Gubenko_Thesis_Computing%20Secure%20and%20Efficient%20Parameters%20for%20Lattice-Based%20Cryptographic%20Schemes.pdf).
 
-This project was developed as a Bachelor's Thesis: *"Computing Secure and Efficient Parameters for Lattice-Based Cryptographic Schemes"* by Konstantin Gubenko.
+## Research contribution
 
-## Key Features
-* **Multi-Problem Support:** Computes parameters for LWE, RLWE, MLWE, SIS, RSIS, and MSIS.
-* **Declarative Constraints:** Users can specify complex structural constraints (e.g., modulo conditions, relations between parameters) directly via the CLI.
-* **Non-Linear Constraint Handling:** Built-in support for solver-friendly encodings of non-linear constraints like primality checks (`is_prime(q)`), powers of two (`is_power_of_two(n)`), and logarithmic relations (`log2(x)`).
-* **Smart Search Strategy:** Utilizes a "windowed search" strategy with adaptive step sizes to efficiently navigate huge parameter spaces without brute-forcing.
-* **Optimization & Refinement:** Supports setting optimization goals (Lexicographic, Pareto, Box) to maximize efficiency. Includes a post-processing refinement step to eliminate parameter overkill and shrink parameters closer to the exact target security.
-* **Big-Number Mode:** Supports massive domains required by some schemes (e.g., modulus $q$ up to $2^{500}$).
-* **Interactive 3D Visualizations:** Includes Python scripts (`plotting_*.py`) that generate interactive 3D HTML plots (using Plotly) to visualize estimated bit security across different parameter dimensions (e.g., dimension $n$, modulus $q$, and error term $t$). These plots help intuitively understand how different attacks (Primal, Dual, BKW, Arora-GB) react to parameter changes.
+A hardness proof describes how a problem scales. Choosing a dimension, modulus and noise distribution for an implementation also requires estimates for concrete instances. I used [Albrecht’s Lattice Estimator](https://github.com/malb/lattice-estimator) to work backwards from the target cost of an attack.
 
-## Installation Requirements
-To run the program, the following software prerequisites must be installed on your system:
+Estimator calls took most of the runtime in my experiments. I designed an **adaptive windowed search** to limit those calls. [Microsoft’s Z3 SMT solver](https://github.com/Z3Prover/z3) looks for a candidate within a bounded range for each parameter. When no candidate fits, the ranges expand. When an attack falls below the target, its cost estimate guides the next adjustment.
 
-1. **Python** (recommended: 3.10) and **git**.
-2. **SymPy** (Python package).
-3. **Z3 Python bindings** (`z3-solver`).
-4. **SageMath** (provides the `sage` command and the `sageall` Python module).
-5. **lattice-estimator** (GitHub checkout): Clone the estimator from `https://github.com/malb/lattice-estimator/tree/main`.
-6. **Project Files**: The source files and folders from this repository (contents of the `program` folder) must be copied into the root directory of the cloned `lattice-estimator`.
+Once a candidate meets the target, an optional **bounded binary search** tries smaller values one parameter at a time. Each step checks the constraints and estimates the attack costs again. This local search does not guarantee a global optimum.
 
-## Quick Start
-The main entry point for the tool is `finder.py`. You pass the problem name as the first positional argument, followed by the target bit security and the variables you want to define.
+## What refinement changes
 
-### Example 1: Basic LWE Search
-Find parameters for LWE targeting 40-bit security:
+In the LWE example from **Listing 4.3.4, p. 41**, all six estimates stayed above the 50-bit target. BDD had the lowest cost in both cases.
+
+| Search stage | Dimension `n` | Modulus `q` | Noise parameter `t` | Lowest estimate |
+| --- | ---: | ---: | ---: | ---: |
+| Initial search | 161 | 700 | 2 | 57.7 bits |
+| After refinement | 141 | 500 | 2 | 54.3 bits |
+
+The method speeds up selection compared with testing candidates by hand. For a fixed setup, the search is deterministic. Its output shows the search windows, candidates and estimates behind each adjustment.
+
+The targets in these examples are deliberately small. The results depend on the estimator version, cost models and attacks considered.
+
+## Run the examples
+
+Use Git and a Python environment with SageMath, SymPy and `z3-solver`. The thesis recommends Python 3.10. In a Unix shell, clone both repositories into the same directory and copy the contents of [`program/`](program/), including the CSV files, into the estimator checkout.
+
 ```bash
-python3 finder.py LWE -bit 40 -n n -q q -t t
+git clone https://github.com/Kostimbus/LatticeParamOpt.git
+git clone https://github.com/malb/lattice-estimator.git
+cp -R LatticeParamOpt/program/. lattice-estimator/
+cd lattice-estimator
 ```
 
-### Example 2: Adding Constraints and Optimization (MLWE)
-Find parameters for MLWE with specific constraints and optimize for the module rank `d`:
+### Compare the two LWE search stages
+
 ```bash
-python3 finder.py MLWE -bit 40 -N N -n n -d d -q q -t t -c "n % 2 == 0" -c "d > 1" -c "d < 10" -opt d
+python3 finder.py LWE -bit 50 -n n -q q -t t
+python3 finder.py LWE -bit 50 -n n -q q -t t --enable-refine --bit-sec-margin 8
 ```
 
-### Example 3: Big Mode and Refinement
-Enable big-number mode for large domains and refine the results to reduce overkill:
+The values after `-n`, `-q` and `-t` name the variables. The 8-bit margin controls when refinement starts. The target stays at 50 bits.
+
+### Minimize the module rank in MLWE
+
+```bash
+python3 finder.py MLWE -bit 40 -N N -n n -d d -q q -t t \
+  -c "n % 2 == 0" -c "d > 1" -c "d < 10" -opt d
+```
+
+Each `-c` adds a constraint. Here, `n` must be even and the module rank `d` must lie between 2 and 9. In **Listing 4.3.3, p. 39**, adding `-opt d` reduced the rank from 9 to 2. The ring dimension rose from 12 to 54, keeping the total dimension at `N = n × d = 108`.
+
+For multiple objectives, repeat `-opt` and set `--opt-priority` to `lex` (lexicographic, the default), `pareto` or `box`. Use only trusted expressions for constraints and objectives.
+
+### Large domains and nonlinear constraints
+
 ```bash
 python3 finder.py LWE -bit 50 -n n -q q -t t --enable-big --enable-refine --bit-sec-margin 8
 ```
 
-## Interactive Plots
-The `interactive_lwe_plots` directory contains pre-generated interactive 3D HTML plots and the raw voxel data used to generate them. You can open the `.html` files directly in any modern web browser to explore how the parameter space impacts the hardness of various attacks.
+For LWE, `--enable-big` raises the upper bound on `q` to $2^{500}$. This example uses a wider search domain than the thesis run above.
 
-### Visualizations
-#### Primal Hybrid Attack Landscape
-![Primal Hybrid Attack 3D](interactive_lwe_plots/primal_hybrid_matplotlib_3d_summary.png)
-*Figure 1: 3D Parameter Hardness Landscape for Primal Hybrid Attack on LWE.*
+Use `-c "is_prime(q)"` for a prime modulus or `-c "is_power_of_two(n)"` for a power-of-two dimension. The solver uses a finite list of powers of two and a piecewise linear approximation for `log2`. A separate primality check rejects composite candidates.
 
-A 3D scatter visualization illustrating the estimated bit-security of the LWE problem against the Primal Hybrid Attack across varying parameters: dimension ($n$), modulus ($q$), and centered binomial error distribution parameter ($t$). The colormap highlights security levels ranging from ~40 to 250+ bits, demonstrating how dimensionality and noise scaling counter guessing and lattice reduction techniques.
+Run `python3 finder.py LWE --help` for the full list of LWE options.
 
-#### Multi-Attack Comparison
-![Comparative Security Analysis](interactive_lwe_plots/matplotlib_3d_summary.png)
-*Figure 2: Comparative Security Analysis Across 6 Major LWE Attack Families.*
+## Explore the LWE plots
 
-Comparative hardness evaluation across six canonical attack vectors on LWE: Arora-GB (algebraic), BKW (combinatorial), and lattice-reduction variants (uSVP, BDD, Dual, and Dual Hybrid). Each subplot maps the sensitivity of the attack to dimension ($n$), modulus ($q$), and noise ($t$), revealing distinct bottleneck zones and justifying the need for automated SMT-based parameter optimization.
+I evaluated **770 parameter sets** across **seven attacks**. The grid combines 11 dimensions, 10 moduli and 7 values of the centered binomial noise parameter. This experiment used a sparse ternary secret and produced 5,390 estimates. The refinement example above uses six attacks.
 
-## Scientific Contribution
-Foundational hardness results (like worst-case to average-case reductions) prove that solving lattice problems is computationally hard asymptotically. However, they do not tell engineers which exact values to choose for a specific security level in practice. This tool bridges the gap between theoretical cryptography and real-world deployment. By modeling cryptographic design constraints symbolically and leveraging SMT solvers, it provides a reproducible, auditable, and automated path from security requirements to concrete deployment parameters.
+Download an HTML file from [`interactive_lwe_plots/`](interactive_lwe_plots/) and open it in a browser to rotate the Plotly view and inspect individual points. The directory also contains the underlying grids as `.pkl` files.
 
+### How the parameters affect different attacks
+
+![Estimates for Arora-GB, BKW, uSVP, BDD, dual and dual hybrid](interactive_lwe_plots/matplotlib_3d_summary.png)
+
+The six panels use separate color scales. For example, at `n = 250` and `q = 300`, increasing `t` from 2 to 8 raised the Arora-GB estimate from 66.0 to 175.9 bits. The BKW estimate barely moved, from 70.1 to 70.2 bits.
+
+### Primal hybrid
+
+![Primal hybrid estimates on the same LWE grid](interactive_lwe_plots/primal_hybrid_matplotlib_3d_summary.png)
+
+Primal hybrid estimates ranged from **39.9 to 179.2 bits**. The color scale spans all seven attacks, so its upper end exceeds the highest estimate for primal hybrid.
+
+See [the six-attack comparison](program/plotting_beta.py), [the primal hybrid calculation](program/plotting_pr_h.py) and [the shared color scale](program/replotting_pickle.py) for the plotting code.
 
 ## License
-This project is licensed under the Non-Commercial Academic License - see the [LICENSE](LICENSE) file for details. Free for academic, educational, and research use. Commercial use is prohibited without permission.
+
+See [LICENSE.md](LICENSE.md) for the noncommercial use and attribution terms.
